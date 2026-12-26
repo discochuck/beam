@@ -1,0 +1,16 @@
+{
+  "Beam": "Beam",
+  "Drop files anywhere to send": "Slip filer hvor som helst for at sende",
+  "Send File": "Send fil",
+  "Send Clipboard": "Send udklipsholder",
+  "Refresh": "Opdater",
+  "Receive": "Modtag",
+  "Accept": "Accepter",
+  "Decline": "Afvis",
+  "Open in Folio": "Åbn i Folio",
+  "Copy": "Kopiér",
+  "Shortcuts": "Genveje",
+  "No peers found yet": "Ingen enheder fundet endnu",
+  "%n peers": { "one": "%n enhed", "other": "%n enheder" },
+  "%n files": { "one": "%n fil", "other": "%n filer" }
+}

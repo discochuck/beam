@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Beam
+Comment=Native AirDrop and Tailnet continuity for Omarchy
+Comment[da]=Indbygget AirDrop og Tailnet-delinger til Omarchy
+Exec=beam %F
+Icon=beam
+Terminal=false
+Categories=Utility;Network;
+StartupWMClass=beam
