@@ -140,6 +140,8 @@ public:
     static QString sanitizeFileName(const QString &name);
     static QString formatBytes(qint64 bytes);
     static QString extractHttpUrl(const QString &text);
+    static bool parseAvahiAirDropLine(const QString &line, PeerInfo *out);
+    static QByteArray buildAirDropAskPlist(const QString &senderName, const QStringList &filePaths);
     QJsonObject localDeviceInfo(bool announcement = false) const;
     QJsonObject statusJson() const;
 
@@ -183,6 +185,7 @@ private:
     void sendMulticastAnnounce();
     void onUdpReadyRead();
     void pollTailscale();
+    void pollAirDrop();
     void handleNewConnection();
     void onSocketReadyRead(QTcpSocket *sock);
     void dispatchHttpRequest(HttpConn *conn);
@@ -208,6 +211,7 @@ private:
     QHash<QTcpSocket *, HttpConn *> m_conns;
     QNetworkAccessManager m_nam;
     QProcess m_tailscaleProc;
+    QProcess m_airdropProc;
     QTimer m_announceTimer;
     QTimer m_tailscaleTimer;
     QTimer m_bannerTimer;

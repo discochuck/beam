@@ -158,7 +158,20 @@ Backend::Backend(quint16 listenPort, const QString &downloadDir, bool autoAccept
     });
 
     m_tailscaleTimer.setInterval(8000);
-    connect(&m_tailscaleTimer, &QTimer::timeout, this, &Backend::pollTailscale);
+    connect(&m_tailscaleTimer, &QTimer::timeout, this, [this] {
+        pollTailscale();
+        pollAirDrop();
+    });
+    connect(&m_airdropProc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (code != 0 || status != QProcess::NormalExit)
+            return;
+        const auto lines = QString::fromUtf8(m_airdropProc.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+        for (const auto &line : lines) {
+            PeerInfo p;
+            if (parseAvahiAirDropLine(line, &p))
+                m_peers.upsert(p);
+        }
+    });
     connect(&m_tailscaleProc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         m_scanning = false;
         emit scanningChanged();
@@ -348,10 +361,72 @@ void Backend::pollTailscale() {
     m_tailscaleProc.start(ts, {"status", "--json"});
 }
 
+void Backend::pollAirDrop() {
+    const QString avahi = QStandardPaths::findExecutable("avahi-browse");
+    if (avahi.isEmpty() || m_airdropProc.state() != QProcess::NotRunning)
+        return;
+    m_airdropProc.start(avahi, {"-r", "-p", "-t", "_airdrop._tcp"});
+}
+
+bool Backend::parseAvahiAirDropLine(const QString &line, PeerInfo *out) {
+    // Parseable avahi-browse -r -p format:
+    // =;awdl0;IPv6;a1b2c3d4e5f6;_airdrop._tcp;local;iPhone.local;fe80::1;8770;"flags=1019"
+    const QStringList cols = line.split(';');
+    if (cols.size() < 9 || cols[0] != "=")
+        return false;
+    const QString iface = cols[1];
+    const QString serviceId = cols[3];
+    const QString host = cols[6];
+    const QString addr = cols[7];
+    const quint16 port = static_cast<quint16>(cols[8].toUInt());
+    if (addr.isEmpty() || port == 0)
+        return false;
+
+    PeerInfo p;
+    p.id = "airdrop:" + serviceId;
+    p.alias = host.endsWith(".local") ? host.chopped(6) : host;
+    p.deviceModel = "Apple AirDrop";
+    p.deviceType = p.alias.toLower().contains("iphone") ? "mobile"
+                 : (p.alias.toLower().contains("ipad") ? "tablet" : "desktop");
+    p.ip = addr.contains(':') && !iface.isEmpty() ? (addr + "%" + iface) : addr;
+    p.port = port;
+    p.protocol = "https";
+    p.transport = "AirDrop";
+    p.lastSeenMs = QDateTime::currentMSecsSinceEpoch();
+    if (out)
+        *out = p;
+    return true;
+}
+
+QByteArray Backend::buildAirDropAskPlist(const QString &senderName, const QStringList &filePaths) {
+    QString xml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+        "<plist version=\"1.0\">\n<dict>\n"
+        "  <key>SenderComputerName</key><string>" + senderName.toHtmlEscaped() + "</string>\n"
+        "  <key>SenderModelName</key><string>Omarchy</string>\n"
+        "  <key>ConvertMediaFormats</key><false/>\n"
+        "  <key>Files</key>\n  <array>\n";
+    for (const auto &path : filePaths) {
+        const QFileInfo fi(path);
+        const QString name = fi.fileName().toHtmlEscaped();
+        xml +=
+            "    <dict>\n"
+            "      <key>FileName</key><string>" + name + "</string>\n"
+            "      <key>FileType</key><string>public.data</string>\n"
+            "      <key>FileBomPath</key><string>./" + name + "</string>\n"
+            "      <key>FileIsDirectory</key><false/>\n"
+            "    </dict>\n";
+    }
+    xml += "  </array>\n</dict>\n</plist>\n";
+    return xml.toUtf8();
+}
+
 void Backend::rescan() {
     sendMulticastAnnounce();
     pollTailscale();
-    setBanner(tr("Scanning LAN and Tailscale…"));
+    pollAirDrop();
+    setBanner(tr("Scanning LAN, Tailscale & AirDrop…"));
 }
 
 // ---------------------------------------------------------------------------

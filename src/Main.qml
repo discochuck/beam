@@ -386,15 +386,15 @@ ApplicationWindow {
                                 Rectangle {
                                     height: 22
                                     implicitWidth: trLabel.implicitWidth + 14
-                                    color: transport === "LAN" ? "#16281f" : "#162235"
+                                    color: transport === "AirDrop" ? "#221933" : (transport === "LAN" ? "#16281f" : "#162235")
                                     border.width: 1
-                                    border.color: transport === "LAN" ? "#264d39" : "#253b5e"
+                                    border.color: transport === "AirDrop" ? "#46316b" : (transport === "LAN" ? "#264d39" : "#253b5e")
                                     radius: win.badgeRadius
                                     Text {
                                         id: trLabel
                                         anchors.centerIn: parent
                                         text: transport
-                                        color: transport === "LAN" ? "#a6e3a1" : "#89b4fa"
+                                        color: transport === "AirDrop" ? "#cba6f7" : (transport === "LAN" ? "#a6e3a1" : "#89b4fa")
                                         font.pixelSize: 10
                                         font.bold: true
                                     }

@@ -101,6 +101,22 @@ private slots:
         QCOMPARE(receiver.receivedText(), QString("https://omarchy.org"));
     }
 
+    void airDropAvahiParserAndAskPlist() {
+        PeerInfo p;
+        const QString line = "=;awdl0;IPv6;a1b2c3d4e5f6;_airdrop._tcp;local;Alex-iPhone.local;fe80::1234:5678;8770;\"flags=1019\"";
+        QVERIFY(Backend::parseAvahiAirDropLine(line, &p));
+        QCOMPARE(p.alias, QString("Alex-iPhone"));
+        QCOMPARE(p.transport, QString("AirDrop"));
+        QCOMPARE(p.deviceType, QString("mobile"));
+        QCOMPARE(p.ip, QString("fe80::1234:5678%awdl0"));
+        QCOMPARE(p.port, quint16(8770));
+
+        const QByteArray plist = Backend::buildAirDropAskPlist("omarchy-workstation", {"/tmp/photo.jpg"});
+        QVERIFY(plist.contains("<key>SenderComputerName</key><string>omarchy-workstation</string>"));
+        QVERIFY(plist.contains("<key>FileName</key><string>photo.jpg</string>"));
+        QVERIFY(plist.contains("<key>FileBomPath</key><string>./photo.jpg</string>"));
+    }
+
 private:
     static void write(const QString &path, const QByteArray &contents) {
         QFile file(path);
