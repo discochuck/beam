@@ -5,13 +5,13 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: win
-    width: 780
-    height: 540
-    minimumWidth: 520
-    minimumHeight: 400
+    width: 800
+    height: 560
+    minimumWidth: 560
+    minimumHeight: 420
     visible: true
     title: qsTr("Beam")
-    color: "#0e0e10"
+    color: "#0b0b0e"
 
     Material.theme: Material.Dark
     Material.accent: theme.accent
@@ -21,6 +21,119 @@ ApplicationWindow {
     property bool dragHover: false
     readonly property int cardRadius: Math.min(theme.radius, 8)
     readonly property int badgeRadius: Math.min(theme.radius, 4)
+
+    // Crisp inline button with keycap hint and live Omarchy accent
+    component BeamButton: Rectangle {
+        id: btn
+        property string label: ""
+        property string keyHint: ""
+        property bool primary: false
+        property bool danger: false
+        property bool enabledBtn: true
+        signal clicked()
+
+        height: 34
+        implicitWidth: btnRow.implicitWidth + 24
+        opacity: enabledBtn ? 1.0 : 0.4
+        radius: win.badgeRadius
+        color: {
+            if (!enabledBtn) return "#18181f"
+            if (primary) return btnMouse.containsMouse ? Qt.lighter(theme.accent, 1.08) : theme.accent
+            if (danger) return btnMouse.containsMouse ? "#311b22" : "#1c1518"
+            return btnMouse.containsMouse ? "#23232c" : "#18181f"
+        }
+        border.width: 1
+        border.color: {
+            if (primary) return theme.accent
+            if (danger) return btnMouse.containsMouse ? "#f38ba8" : "#4a2530"
+            return btnMouse.containsMouse ? "#3e3e4e" : "#2a2a35"
+        }
+        Behavior on color { ColorAnimation { duration: 100 } }
+        Behavior on border.color { ColorAnimation { duration: 100 } }
+
+        Row {
+            id: btnRow
+            anchors.centerIn: parent
+            spacing: 8
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: btn.label
+                color: btn.primary ? theme.accentForeground : (btn.danger ? "#f38ba8" : "#e2e6f3")
+                font.pixelSize: 12
+                font.bold: btn.primary
+            }
+            Rectangle {
+                visible: btn.keyHint !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                height: 18
+                width: Math.max(18, keyTxt.implicitWidth + 8)
+                radius: Math.min(win.badgeRadius, 3)
+                color: btn.primary ? "#26000000" : "#121217"
+                border.width: 1
+                border.color: btn.primary ? "#33000000" : "#2f2f3b"
+                Text {
+                    id: keyTxt
+                    anchors.centerIn: parent
+                    text: btn.keyHint
+                    color: btn.primary ? theme.accentForeground : "#9399b2"
+                    font.pixelSize: 10
+                    font.family: "monospace"
+                    font.bold: true
+                }
+            }
+        }
+
+        MouseArea {
+            id: btnMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: btn.enabledBtn
+            cursorShape: Qt.PointingHandCursor
+            onClicked: btn.clicked()
+        }
+    }
+
+    // Crisp vector device icon rendered cleanly on Canvas
+    component DeviceGlyph: Canvas {
+        id: glyph
+        property string kind: "desktop"
+        property color strokeColor: "#cdd6f4"
+        width: 18
+        height: 18
+        onStrokeColorChanged: requestPaint()
+        onKindChanged: requestPaint()
+        onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            ctx.strokeStyle = strokeColor
+            ctx.fillStyle = strokeColor
+            ctx.lineWidth = 1.6
+            ctx.lineCap = "round"
+            ctx.lineJoin = "round"
+            if (kind === "mobile") {
+                ctx.strokeRect(4.5, 1.5, 9, 15)
+                ctx.beginPath()
+                ctx.moveTo(7.5, 14)
+                ctx.lineTo(10.5, 14)
+                ctx.stroke()
+            } else if (kind === "tablet") {
+                ctx.strokeRect(2.5, 2, 13, 14)
+                ctx.beginPath()
+                ctx.moveTo(7.5, 13.5)
+                ctx.lineTo(10.5, 13.5)
+                ctx.stroke()
+            } else {
+                // Laptop / desktop monitor
+                ctx.strokeRect(2, 2.5, 14, 10)
+                ctx.beginPath()
+                ctx.moveTo(5.5, 15.5)
+                ctx.lineTo(12.5, 15.5)
+                ctx.moveTo(9, 12.5)
+                ctx.lineTo(9, 15.5)
+                ctx.stroke()
+            }
+        }
+    }
 
     // Keyboard-first shortcuts
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
@@ -60,9 +173,9 @@ ApplicationWindow {
             // HeaderBar
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 48
-                color: "#16161a"
-                border.color: "#27272e"
+                Layout.preferredHeight: 50
+                color: "#131318"
+                border.color: "#25252f"
                 border.width: 1
                 radius: win.cardRadius
 
@@ -70,21 +183,43 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.leftMargin: 14
                     anchors.rightMargin: 10
-                    spacing: 10
+                    spacing: 12
 
-                    Text {
-                        text: "BEAM"
-                        color: theme.accent
-                        font.pixelSize: 15
-                        font.bold: true
-                        font.letterSpacing: 1.5
+                    // Brand mark + title
+                    Row {
+                        spacing: 8
+                        Canvas {
+                            width: 18; height: 18
+                            anchors.verticalCenter: parent.verticalCenter
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.reset()
+                                ctx.strokeStyle = theme.accent
+                                ctx.fillStyle = theme.accent
+                                ctx.lineWidth = 1.8
+                                ctx.lineCap = "round"
+                                ctx.beginPath(); ctx.arc(9, 11, 2.1, 0, Math.PI * 2); ctx.fill()
+                                ctx.beginPath(); ctx.arc(9, 11, 5.2, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke()
+                                ctx.beginPath(); ctx.arc(9, 11, 8.2, Math.PI * 1.18, Math.PI * 1.82); ctx.stroke()
+                                ctx.beginPath(); ctx.moveTo(9, 13); ctx.lineTo(9, 16.5); ctx.stroke()
+                            }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "BEAM"
+                            color: "#f2f4fb"
+                            font.pixelSize: 14
+                            font.bold: true
+                            font.letterSpacing: 1.8
+                        }
                     }
 
+                    // Local identity pill
                     Rectangle {
                         height: 24
                         implicitWidth: idRow.implicitWidth + 16
-                        color: "#1e1e24"
-                        border.color: "#2e2e38"
+                        color: "#1b1b22"
+                        border.color: "#2c2c38"
                         border.width: 1
                         radius: win.badgeRadius
 
@@ -102,68 +237,55 @@ ApplicationWindow {
                                 color: "#cdd6f4"
                                 font.pixelSize: 12
                             }
+                            Text {
+                                text: ":53317"
+                                color: "#6c7086"
+                                font.pixelSize: 11
+                                font.family: "monospace"
+                            }
                         }
                     }
 
                     Item { Layout.fillWidth: true }
 
                     // Receive toggle pill
-                    Rectangle {
-                        height: 28
-                        implicitWidth: recvText.implicitWidth + 20
-                        color: backend.receiving ? theme.accent : "#1e1e24"
-                        border.color: backend.receiving ? theme.accent : "#2e2e38"
-                        border.width: 1
-                        radius: win.badgeRadius
-
-                        Text {
-                            id: recvText
-                            anchors.centerIn: parent
-                            text: backend.receiving ? qsTr("Receive") + ": ON" : qsTr("Receive") + ": OFF"
-                            color: backend.receiving ? theme.accentForeground : "#9399b2"
-                            font.pixelSize: 12
-                            font.bold: true
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: backend.receiving = !backend.receiving
-                        }
+                    BeamButton {
+                        height: 30
+                        primary: backend.receiving
+                        label: backend.receiving ? qsTr("Receive") + " ON" : qsTr("Receive") + " OFF"
+                        keyHint: "␣"
+                        onClicked: backend.receiving = !backend.receiving
                     }
 
                     // Refresh button
-                    Rectangle {
-                        width: 28; height: 28
-                        color: "#1e1e24"
-                        border.color: "#2e2e38"
-                        border.width: 1
-                        radius: win.badgeRadius
-                        Text { anchors.centerIn: parent; text: "↻"; color: "#cdd6f4"; font.pixelSize: 14 }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.rescan() }
+                    BeamButton {
+                        height: 30
+                        label: "↻"
+                        keyHint: "r"
+                        onClicked: backend.rescan()
                     }
 
                     // Help button
-                    Rectangle {
-                        width: 28; height: 28
-                        color: win.helpVisible ? theme.accent : "#1e1e24"
-                        border.color: "#2e2e38"
-                        border.width: 1
-                        radius: win.badgeRadius
-                        Text { anchors.centerIn: parent; text: "?"; color: win.helpVisible ? theme.accentForeground : "#cdd6f4"; font.pixelSize: 13; font.bold: true }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.helpVisible = !win.helpVisible }
+                    BeamButton {
+                        height: 30
+                        primary: win.helpVisible
+                        label: "?"
+                        onClicked: win.helpVisible = !win.helpVisible
                     }
                 }
             }
 
-            // Section label
+            // Section label + live hint
             RowLayout {
                 Layout.fillWidth: true
+                Layout.leftMargin: 2
+                Layout.rightMargin: 2
                 Text {
-                    text: qsTr("%n peers", "", backend.peers.count).toUpperCase()
+                    text: qsTr("%n peers", "", backend.peers.count).toUpperCase() + "  ·  LAN & TAILSCALE"
                     color: "#7f849c"
                     font.pixelSize: 11
                     font.bold: true
-                    font.letterSpacing: 1
+                    font.letterSpacing: 1.1
                 }
                 Item { Layout.fillWidth: true }
                 Text {
@@ -173,12 +295,12 @@ ApplicationWindow {
                 }
             }
 
-            // Peer list
+            // Peer list container
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: "#131317"
-                border.color: "#24242c"
+                color: "#111116"
+                border.color: "#22222b"
                 border.width: 1
                 radius: win.cardRadius
                 clip: true
@@ -186,8 +308,8 @@ ApplicationWindow {
                 ListView {
                     id: peerList
                     anchors.fill: parent
-                    anchors.margins: 6
-                    spacing: 4
+                    anchors.margins: 8
+                    spacing: 5
                     model: backend.peers
                     currentIndex: backend.selectedIndex
                     visible: backend.peers.count > 0
@@ -201,15 +323,16 @@ ApplicationWindow {
                         required property string transport
 
                         width: peerList.width
-                        height: 54
+                        height: 56
                         readonly property bool selected: index === backend.selectedIndex
 
                         Rectangle {
                             anchors.fill: parent
-                            color: selected ? "#1f1f26" : "transparent"
-                            border.color: selected ? "#313244" : "transparent"
+                            color: selected ? "#1c1c25" : (rowMouse.containsMouse ? "#16161d" : "transparent")
+                            border.color: selected ? "#333344" : "transparent"
                             border.width: 1
                             radius: win.badgeRadius
+                            Behavior on color { ColorAnimation { duration: 90 } }
 
                             // 3px accent rail on selected peer
                             Rectangle {
@@ -224,20 +347,20 @@ ApplicationWindow {
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: 14
-                                anchors.rightMargin: 12
+                                anchors.rightMargin: 14
                                 spacing: 12
 
-                                // Minimal device glyph badge
+                                // Vector device icon box
                                 Rectangle {
-                                    width: 32; height: 32
-                                    color: selected ? theme.accent : "#1e1e26"
+                                    width: 34; height: 34
+                                    color: selected ? theme.accent : "#1b1b24"
+                                    border.width: 1
+                                    border.color: selected ? theme.accent : "#2a2a36"
                                     radius: win.badgeRadius
-                                    Text {
+                                    DeviceGlyph {
                                         anchors.centerIn: parent
-                                        text: deviceType === "mobile" ? "M" : (deviceType === "tablet" ? "T" : "D")
-                                        color: selected ? theme.accentForeground : "#cdd6f4"
-                                        font.pixelSize: 13
-                                        font.bold: true
+                                        kind: deviceType
+                                        strokeColor: selected ? theme.accentForeground : "#cdd6f4"
                                     }
                                 }
 
@@ -246,7 +369,7 @@ ApplicationWindow {
                                     spacing: 2
                                     Text {
                                         text: alias
-                                        color: "#cdd6f4"
+                                        color: selected ? "#ffffff" : "#cdd6f4"
                                         font.pixelSize: 13
                                         font.bold: selected
                                         elide: Text.ElideRight
@@ -259,10 +382,13 @@ ApplicationWindow {
                                     }
                                 }
 
+                                // Transport pill
                                 Rectangle {
-                                    height: 20
-                                    implicitWidth: trLabel.implicitWidth + 12
-                                    color: transport === "LAN" ? "#1c2b22" : "#1d2436"
+                                    height: 22
+                                    implicitWidth: trLabel.implicitWidth + 14
+                                    color: transport === "LAN" ? "#16281f" : "#162235"
+                                    border.width: 1
+                                    border.color: transport === "LAN" ? "#264d39" : "#253b5e"
                                     radius: win.badgeRadius
                                     Text {
                                         id: trLabel
@@ -276,15 +402,19 @@ ApplicationWindow {
 
                                 Text {
                                     text: ip
-                                    color: "#6c7086"
+                                    color: "#7f849c"
                                     font.pixelSize: 11
                                     font.family: "monospace"
+                                    Layout.preferredWidth: 104
+                                    horizontalAlignment: Text.AlignRight
                                 }
                             }
                         }
 
                         MouseArea {
+                            id: rowMouse
                             anchors.fill: parent
+                            hoverEnabled: true
                             preventStealing: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: backend.selectedIndex = index
@@ -310,20 +440,20 @@ ApplicationWindow {
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: qsTr("Drop files anywhere to send") + " · r to scan"
+                        text: qsTr("Drop files anywhere to send") + " · press r to scan"
                         color: "#6c7086"
                         font.pixelSize: 12
                     }
                 }
             }
 
-            // Docked TransferCard (shown when pending / active / completed / failed)
+            // Docked TransferCard
             Rectangle {
                 Layout.fillWidth: true
                 visible: backend.transferState !== ""
                 implicitHeight: transferCol.implicitHeight + 24
-                color: "#18181f"
-                border.color: backend.transferState === "incoming_pending" ? theme.accent : "#2e2e38"
+                color: "#16161e"
+                border.color: backend.transferState === "incoming_pending" ? theme.accent : "#2c2c38"
                 border.width: 1
                 radius: win.cardRadius
 
@@ -341,45 +471,65 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: 12
                     anchors.leftMargin: 16
-                    spacing: 8
+                    spacing: 10
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Text {
-                            text: (backend.transferDirection === "in" ? "Incoming from " : "Sending to ") + backend.transferPeerName + " (" + backend.transferTransport + ")"
-                            color: "#cdd6f4"
-                            font.pixelSize: 13
-                            font.bold: true
+                        spacing: 10
+
+                        Rectangle {
+                            width: 28; height: 28
+                            color: "#22222d"
+                            border.color: "#323242"
+                            border.width: 1
+                            radius: win.badgeRadius
+                            DeviceGlyph {
+                                anchors.centerIn: parent
+                                kind: backend.transferPeerType
+                                strokeColor: theme.accent
+                            }
                         }
-                        Item { Layout.fillWidth: true }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                text: (backend.transferDirection === "in" ? "Incoming from " : "Sending to ") + backend.transferPeerName + "  ·  " + backend.transferTransport
+                                color: "#f2f4fb"
+                                font.pixelSize: 13
+                                font.bold: true
+                            }
+                            Text {
+                                text: backend.transferState === "failed" ? backend.transferError : backend.transferSummary
+                                color: backend.transferState === "failed" ? "#f38ba8" : "#a6adc8"
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                        }
+
                         Text {
                             text: backend.transferSizeText
-                            color: "#9399b2"
+                            color: "#cdd6f4"
                             font.pixelSize: 12
                             font.family: "monospace"
+                            font.bold: true
                         }
-                    }
-
-                    Text {
-                        text: backend.transferState === "failed" ? backend.transferError : backend.transferSummary
-                        color: backend.transferState === "failed" ? "#f38ba8" : "#a6adc8"
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
                     }
 
                     // Progress track
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 4
+                        height: 5
                         visible: backend.transferState === "transferring"
-                        color: "#2a2a35"
+                        color: "#262632"
                         radius: 2
                         Rectangle {
                             height: parent.height
                             width: parent.width * backend.transferProgress
                             color: theme.accent
                             radius: 2
+                            Behavior on width { NumberAnimation { duration: 120 } }
                         }
                     }
 
@@ -388,63 +538,79 @@ ApplicationWindow {
                         spacing: 8
                         Item { Layout.fillWidth: true }
 
-                        Button {
+                        BeamButton {
                             visible: backend.transferState === "incoming_pending"
-                            text: qsTr("Decline") + " (d)"
-                            flat: true
+                            label: qsTr("Decline")
+                            keyHint: "d"
+                            danger: true
                             onClicked: backend.declineIncoming()
                         }
-                        Button {
+                        BeamButton {
                             visible: backend.transferState === "incoming_pending"
-                            text: qsTr("Accept") + " (a)"
-                            highlighted: true
+                            label: qsTr("Accept")
+                            keyHint: "a"
+                            primary: true
                             onClicked: backend.acceptIncoming()
                         }
-                        Button {
+                        BeamButton {
                             visible: backend.transferState === "completed" && backend.savedPath !== ""
-                            text: qsTr("Open in Folio") + " (o)"
-                            highlighted: true
+                            label: qsTr("Open in Folio")
+                            keyHint: "o"
+                            primary: true
                             onClicked: backend.openInFolio()
                         }
-                        Button {
+                        BeamButton {
                             visible: backend.transferState === "completed" && backend.receivedUrl !== ""
-                            text: qsTr("Open URL")
-                            highlighted: true
+                            label: qsTr("Open URL")
+                            primary: true
                             onClicked: backend.openReceivedUrl()
                         }
-                        Button {
+                        BeamButton {
                             visible: backend.transferState === "completed"
-                            text: qsTr("Copy") + " (c)"
-                            flat: true
+                            label: qsTr("Copy")
+                            keyHint: "c"
                             onClicked: backend.copyReceived()
                         }
                     }
                 }
             }
 
-            // ActionDock
-            RowLayout {
+            // Bottom ActionDock
+            Rectangle {
                 Layout.fillWidth: true
-                spacing: 10
+                Layout.preferredHeight: 52
+                color: "#131318"
+                border.color: "#25252f"
+                border.width: 1
+                radius: win.cardRadius
 
-                Button {
-                    text: qsTr("Send File") + " (↵)"
-                    highlighted: true
-                    enabled: backend.hasSelectedPeer
-                    onClicked: backend.pickAndSendFiles()
-                }
-                Button {
-                    text: qsTr("Send Clipboard") + " (v)"
-                    enabled: backend.hasSelectedPeer
-                    onClicked: backend.sendClipboardToSelected()
-                }
-                Item { Layout.fillWidth: true }
-                Text {
-                    text: backend.hasSelectedPeer
-                        ? qsTr("Drop files anywhere to send") + " → " + backend.selectedPeerName
-                        : qsTr("Drop files anywhere to send")
-                    color: "#6c7086"
-                    font.pixelSize: 11
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 14
+                    spacing: 10
+
+                    BeamButton {
+                        label: qsTr("Send File")
+                        keyHint: "↵"
+                        primary: true
+                        enabledBtn: backend.hasSelectedPeer
+                        onClicked: backend.pickAndSendFiles()
+                    }
+                    BeamButton {
+                        label: qsTr("Send Clipboard")
+                        keyHint: "v"
+                        enabledBtn: backend.hasSelectedPeer
+                        onClicked: backend.sendClipboardToSelected()
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        text: backend.hasSelectedPeer
+                            ? qsTr("Drop files anywhere to send") + " → " + backend.selectedPeerName
+                            : qsTr("Drop files anywhere to send")
+                        color: "#7f849c"
+                        font.pixelSize: 11
+                    }
                 }
             }
         }
@@ -468,7 +634,7 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.margins: 12
             visible: win.dragHover
-            color: "#d90e0e10"
+            color: "#e60b0b0e"
             border.color: theme.accent
             border.width: 2
             radius: win.cardRadius
@@ -485,15 +651,15 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent
             visible: win.helpVisible
-            color: "#cc0e0e10"
+            color: "#d90b0b0e"
 
             MouseArea { anchors.fill: parent; onClicked: win.helpVisible = false }
 
             Rectangle {
                 anchors.centerIn: parent
-                width: 420
+                width: 440
                 implicitHeight: helpCol.implicitHeight + 32
-                color: "#18181f"
+                color: "#16161e"
                 border.color: theme.accent
                 border.width: 1
                 radius: win.cardRadius
@@ -501,29 +667,29 @@ ApplicationWindow {
                 ColumnLayout {
                     id: helpCol
                     anchors.fill: parent
-                    anchors.margins: 16
-                    spacing: 8
+                    anchors.margins: 18
+                    spacing: 10
 
                     Text { text: qsTr("Shortcuts"); color: theme.accent; font.pixelSize: 15; font.bold: true }
                     GridLayout {
                         columns: 2
-                        columnSpacing: 20
-                        rowSpacing: 6
-                        Text { text: "j / k / ↑ / ↓"; color: "#cdd6f4"; font.family: "monospace"; font.pixelSize: 12 }
+                        columnSpacing: 24
+                        rowSpacing: 8
+                        Text { text: "j / k / ↑ / ↓"; color: "#f2f4fb"; font.family: "monospace"; font.pixelSize: 12 }
                         Text { text: "Select peer"; color: "#a6adc8"; font.pixelSize: 12 }
-                        Text { text: "Enter"; color: "#cdd6f4"; font.family: "monospace"; font.pixelSize: 12 }
+                        Text { text: "Enter"; color: "#f2f4fb"; font.family: "monospace"; font.pixelSize: 12 }
                         Text { text: "Send file(s)"; color: "#a6adc8"; font.pixelSize: 12 }
-                        Text { text: "v"; color: "#cdd6f4"; font.family: "monospace"; font.pixelSize: 12 }
+                        Text { text: "v"; color: "#f2f4fb"; font.family: "monospace"; font.pixelSize: 12 }
                         Text { text: "Send clipboard / URL"; color: "#a6adc8"; font.pixelSize: 12 }
-                        Text { text: "a / d"; color: "#cdd6f4"; font.family: "monospace"; font.pixelSize: 12 }
+                        Text { text: "a / d"; color: "#f2f4fb"; font.family: "monospace"; font.pixelSize: 12 }
                         Text { text: "Accept / Decline incoming"; color: "#a6adc8"; font.pixelSize: 12 }
-                        Text { text: "Space"; color: "#cdd6f4"; font.family: "monospace"; font.pixelSize: 12 }
+                        Text { text: "Space"; color: "#f2f4fb"; font.family: "monospace"; font.pixelSize: 12 }
                         Text { text: "Toggle Receive ON/OFF"; color: "#a6adc8"; font.pixelSize: 12 }
-                        Text { text: "r"; color: "#cdd6f4"; font.family: "monospace"; font.pixelSize: 12 }
+                        Text { text: "r"; color: "#f2f4fb"; font.family: "monospace"; font.pixelSize: 12 }
                         Text { text: "Refresh peers"; color: "#a6adc8"; font.pixelSize: 12 }
-                        Text { text: "o / c"; color: "#cdd6f4"; font.family: "monospace"; font.pixelSize: 12 }
+                        Text { text: "o / c"; color: "#f2f4fb"; font.family: "monospace"; font.pixelSize: 12 }
                         Text { text: "Open in Folio / Copy"; color: "#a6adc8"; font.pixelSize: 12 }
-                        Text { text: "? / Esc / Q"; color: "#cdd6f4"; font.family: "monospace"; font.pixelSize: 12 }
+                        Text { text: "? / Esc / Q"; color: "#f2f4fb"; font.family: "monospace"; font.pixelSize: 12 }
                         Text { text: "Help / Dismiss / Quit"; color: "#a6adc8"; font.pixelSize: 12 }
                     }
                 }
