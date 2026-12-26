@@ -194,6 +194,7 @@ private:
                           const QByteArray &contentType, const QByteArray &body);
     void sendViaLocalSend(const PeerInfo &peer, const QStringList &paths, const QString &inlineText);
     void sendViaTaildrop(const PeerInfo &peer, const QStringList &paths, const QString &inlineText);
+    void sendViaAirDrop(const PeerInfo &peer, const QStringList &paths);
     void setBanner(const QString &msg);
 
     PeerModel m_peers;

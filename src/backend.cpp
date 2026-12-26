@@ -686,6 +686,70 @@ void Backend::dispatchHttpRequest(HttpConn *conn) {
         return;
     }
 
+    if (conn->method == "POST" && conn->path == "/Discover") {
+        const QByteArray resp =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<plist version=\"1.0\"><dict>"
+            "<key>ReceiverComputerName</key><string>" + m_selfAlias.toHtmlEscaped().toUtf8() + "</string>"
+            "<key>ReceiverModelName</key><string>Omarchy</string>"
+            "</dict></plist>\n";
+        sendHttpResponse(sock, 200, "OK", "application/octet-stream", resp);
+        return;
+    }
+
+    if (conn->method == "POST" && conn->path == "/Ask") {
+        const QString body = QString::fromUtf8(conn->bodyBuf);
+        static const QRegularExpression senderRe("<key>SenderComputerName</key>\\s*<string>([^<]+)</string>");
+        static const QRegularExpression fileRe("<key>FileName</key>\\s*<string>([^<]+)</string>");
+        const auto sm = senderRe.match(body);
+        const auto fm = fileRe.match(body);
+        m_transferDirection = "in";
+        m_transferPeerName = sm.hasMatch() ? sm.captured(1) : "Apple Device";
+        m_transferPeerType = "mobile";
+        m_transferTransport = "AirDrop";
+        m_transferSummary = fm.hasMatch() ? fm.captured(1) : "AirDrop archive";
+        m_transferSizeText = "";
+        m_transferProgress = 0.0;
+        m_transferError.clear();
+        m_savedPath.clear();
+        m_receivedText.clear();
+        m_receivedUrl.clear();
+        m_pendingPrepareSock = sock;
+        if (m_autoAccept) {
+            sendHttpResponse(sock, 200, "OK", "application/octet-stream",
+                             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>");
+            m_pendingPrepareSock = nullptr;
+            m_transferState = "transferring";
+        } else {
+            m_transferState = "incoming_pending";
+        }
+        emit transferChanged();
+        return;
+    }
+
+    if (conn->method == "POST" && conn->path == "/Upload") {
+        QDir().mkpath(m_downloadDir);
+        QSaveFile tmpArchive(m_downloadDir + "/.airdrop-upload.cpio.gz");
+        if (!tmpArchive.open(QIODevice::WriteOnly)) {
+            sendHttpResponse(sock, 500, "Internal Server Error", "text/plain", "Cannot stage archive");
+            return;
+        }
+        tmpArchive.write(conn->bodyBuf);
+        tmpArchive.commit();
+
+        QProcess unpack;
+        unpack.setWorkingDirectory(m_downloadDir);
+        unpack.start("sh", {"-c", "gzip -dc .airdrop-upload.cpio.gz | cpio -idmu --no-absolute-filenames >/dev/null 2>&1; rm -f .airdrop-upload.cpio.gz"});
+        unpack.waitForFinished(10000);
+
+        m_savedPath = m_downloadDir + "/" + sanitizeFileName(m_transferSummary);
+        m_transferState = "completed";
+        m_transferProgress = 1.0;
+        sendHttpResponse(sock, 200, "OK", "text/plain", {});
+        emit transferChanged();
+        return;
+    }
+
     sendHttpResponse(sock, 404, "Not Found", "text/plain", "Not Found");
 }
 
@@ -778,7 +842,9 @@ void Backend::sendFilesToSelected(const QStringList &paths) {
         localPaths << (u.isLocalFile() ? u.toLocalFile() : p);
     }
     const PeerInfo peer = m_peers.at(m_selectedIndex);
-    if (peer.transport == "Taildrop")
+    if (peer.transport == "AirDrop")
+        sendViaAirDrop(peer, localPaths);
+    else if (peer.transport == "Taildrop")
         sendViaTaildrop(peer, localPaths, {});
     else
         sendViaLocalSend(peer, localPaths, {});
@@ -791,7 +857,9 @@ void Backend::sendFilesToPeer(const QString &peerQuery, const QStringList &paths
         return;
     }
     const PeerInfo peer = m_peers.at(idx);
-    if (peer.transport == "Taildrop")
+    if (peer.transport == "AirDrop")
+        sendViaAirDrop(peer, paths);
+    else if (peer.transport == "Taildrop")
         sendViaTaildrop(peer, paths, {});
     else
         sendViaLocalSend(peer, paths, {});
@@ -1016,6 +1084,82 @@ void Backend::sendViaTaildrop(const PeerInfo &peer, const QStringList &paths, co
         proc->write(inlineText.toUtf8());
         proc->closeWriteChannel();
     }
+}
+
+void Backend::sendViaAirDrop(const PeerInfo &peer, const QStringList &paths) {
+    if (paths.isEmpty()) {
+        emit cliTransferFinished(false, "No files to send via AirDrop");
+        return;
+    }
+    const QString hostExpr = peer.ip.contains(':') ? ("[" + peer.ip + "]") : peer.ip;
+    const QString baseUrl = QString("%1://%2:%3").arg(peer.protocol, hostExpr).arg(peer.port);
+
+    m_transferDirection = "out";
+    m_transferPeerName = peer.alias;
+    m_transferPeerType = peer.deviceType;
+    m_transferTransport = "AirDrop";
+    m_transferSummary = QFileInfo(paths.first()).fileName();
+    m_transferSizeText = formatBytes(QFileInfo(paths.first()).size());
+    m_transferProgress = 0.1;
+    m_transferError.clear();
+    m_transferState = "transferring";
+    emit transferChanged();
+
+    QNetworkRequest askReq(QUrl(baseUrl + "/Ask"));
+    askReq.setHeader(QNetworkRequest::ContentTypeHeader, "application/octet-stream");
+    auto *askReply = m_nam.post(askReq, buildAirDropAskPlist(m_selfAlias, paths));
+    connect(askReply, &QNetworkReply::sslErrors, askReply, [askReply](const QList<QSslError> &) {
+        askReply->ignoreSslErrors();
+    });
+    connect(askReply, &QNetworkReply::finished, this, [this, askReply, baseUrl, paths, peer]() {
+        const int code = askReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QString errStr = askReply->errorString();
+        askReply->deleteLater();
+        if (code != 200) {
+            m_transferState = "failed";
+            m_transferError = code == 403 ? tr("Declined by recipient") : errStr;
+            emit transferChanged();
+            emit cliTransferFinished(false, m_transferError);
+            return;
+        }
+
+        // Pack files into gzip-compressed odc cpio archive (Apple AirDrop wire format).
+        const QFileInfo fi(paths.first());
+        QProcess pack;
+        pack.setWorkingDirectory(fi.absolutePath());
+        pack.start("sh", {"-c", "printf '%s\\n' \"$1\" | cpio -o -H odc --quiet | gzip -1", "sh", fi.fileName()});
+        pack.waitForFinished(15000);
+        const QByteArray archive = pack.readAllStandardOutput();
+
+        QNetworkRequest upReq(QUrl(baseUrl + "/Upload"));
+        upReq.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-cpio");
+        auto *upReply = m_nam.post(upReq, archive);
+        connect(upReply, &QNetworkReply::sslErrors, upReply, [upReply](const QList<QSslError> &) {
+            upReply->ignoreSslErrors();
+        });
+        connect(upReply, &QNetworkReply::uploadProgress, this, [this](qint64 sent, qint64 total) {
+            if (total > 0) {
+                m_transferProgress = double(sent) / double(total);
+                emit transferChanged();
+            }
+        });
+        connect(upReply, &QNetworkReply::finished, this, [this, upReply, peer]() {
+            const bool ok = upReply->error() == QNetworkReply::NoError;
+            const QString errMsg = upReply->errorString();
+            upReply->deleteLater();
+            if (ok) {
+                m_transferState = "completed";
+                m_transferProgress = 1.0;
+                emit transferChanged();
+                emit cliTransferFinished(true, "Sent via AirDrop to " + peer.alias);
+            } else {
+                m_transferState = "failed";
+                m_transferError = errMsg;
+                emit transferChanged();
+                emit cliTransferFinished(false, errMsg);
+            }
+        });
+    });
 }
 
 void Backend::openInFolio() {

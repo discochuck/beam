@@ -117,6 +117,37 @@ private slots:
         QVERIFY(plist.contains("<key>FileBomPath</key><string>./photo.jpg</string>"));
     }
 
+    void endToEndAirDropLoopbackTransfer() {
+        QTemporaryDir recvDir;
+        QTemporaryDir sendDir;
+
+        Backend receiver(53393, recvDir.path(), true);
+        Backend sender(0, sendDir.path(), false);
+
+        PeerInfo p;
+        p.id = "airdrop:loopback";
+        p.alias = "Test-iPhone";
+        p.ip = "127.0.0.1";
+        p.port = 53393;
+        p.protocol = "http";
+        p.transport = "AirDrop";
+        sender.peers()->upsert(p);
+
+        const QString srcPath = sendDir.filePath("airdrop-test.txt");
+        const QByteArray payload = "AirDrop cpio+gzip loopback payload verified!\n";
+        write(srcPath, payload);
+
+        QSignalSpy spy(&sender, &Backend::cliTransferFinished);
+        sender.sendFilesToPeer("Test-iPhone", {srcPath});
+        QVERIFY(spy.wait(5000));
+        QCOMPARE(spy.first().at(0).toBool(), true);
+        QTRY_COMPARE(receiver.transferState(), QString("completed"));
+
+        QFile extracted(recvDir.filePath("airdrop-test.txt"));
+        QVERIFY(extracted.open(QIODevice::ReadOnly));
+        QCOMPARE(extracted.readAll(), payload);
+    }
+
 private:
     static void write(const QString &path, const QByteArray &contents) {
         QFile file(path);
