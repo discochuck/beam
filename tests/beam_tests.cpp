@@ -3,6 +3,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "airdrop_native.h"
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
@@ -146,6 +147,68 @@ private slots:
         QFile extracted(recvDir.filePath("airdrop-test.txt"));
         QVERIFY(extracted.open(QIODevice::ReadOnly));
         QCOMPARE(extracted.readAll(), payload);
+    }
+
+    void testAirDropBleContinuityPayload() {
+        const QByteArray p = AirDropBleAdaptor::buildContinuityPayload();
+        QCOMPARE(p.size(), 20);
+        QCOMPARE(static_cast<quint8>(p[0]), quint8(0x05));
+        QCOMPARE(static_cast<quint8>(p[1]), quint8(0x12));
+        QCOMPARE(static_cast<quint8>(p[10]), quint8(0x01));
+    }
+
+    void testAirDropAskParsing() {
+        const QByteArray plist = Backend::buildAirDropAskPlist("Chuck's iPhone", {"/tmp/photo.jpg"});
+        const auto info = AirDropNativeService::parseAskBody(plist);
+        QCOMPARE(info.senderName, QString("Chuck's iPhone"));
+        QCOMPARE(info.fileCount, 1);
+        QCOMPARE(info.fileSummary, QString("photo.jpg"));
+    }
+
+    void testAirDropNativeTlsDiscoverAndAsk() {
+        QTemporaryDir recvDir;
+        AirDropNativeService svc("Omarchy-Test", recvDir.path(), false, 0);
+        QVERIFY(svc.tlsReady());
+        svc.setEnabled(true);
+        QVERIFY(svc.listenPort() > 0);
+
+        // 1. TLS /Discover
+        QSslSocket c1;
+        c1.setPeerVerifyMode(QSslSocket::VerifyNone);
+        QSignalSpy enc1(&c1, &QSslSocket::encrypted);
+        c1.connectToHostEncrypted("127.0.0.1", svc.listenPort());
+        QVERIFY(enc1.wait(3000));
+        QSignalSpy rx1(&c1, &QIODevice::readyRead);
+        c1.write("POST /Discover HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n");
+        c1.flush();
+        QVERIFY(rx1.wait(3000));
+        const QByteArray r1 = c1.readAll();
+        QVERIFY(r1.contains("200 OK"));
+        QVERIFY(r1.contains("Omarchy-Test"));
+
+        // 2. TLS /Ask with interactive Accept
+        QSignalSpy askSpy(&svc, &AirDropNativeService::incomingAsk);
+        QSslSocket c2;
+        c2.setPeerVerifyMode(QSslSocket::VerifyNone);
+        QSignalSpy enc2(&c2, &QSslSocket::encrypted);
+        c2.connectToHostEncrypted("127.0.0.1", svc.listenPort());
+        QVERIFY(enc2.wait(3000));
+        const QByteArray askBody = Backend::buildAirDropAskPlist("iPhone-15", {"/tmp/clip.mp4"});
+        const QByteArray req2 = "POST /Ask HTTP/1.1\r\nHost: localhost\r\nContent-Length: " +
+                                QByteArray::number(askBody.size()) + "\r\n\r\n" + askBody;
+        c2.write(req2);
+        c2.flush();
+        QVERIFY(askSpy.wait(3000));
+        QCOMPARE(askSpy.first().at(0).toString(), QString("iPhone-15"));
+        QCOMPARE(askSpy.first().at(1).toString(), QString("clip.mp4"));
+        QVERIFY(svc.hasPendingAsk());
+
+        QSignalSpy rx2(&c2, &QIODevice::readyRead);
+        svc.respondToAsk(true);
+        QVERIFY(rx2.wait(3000));
+        const QByteArray r2 = c2.readAll();
+        QVERIFY(r2.contains("200 OK"));
+        svc.setEnabled(false);
     }
 
 private:

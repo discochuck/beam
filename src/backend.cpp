@@ -228,6 +228,16 @@ Backend::Backend(quint16 listenPort, const QString &downloadDir, bool autoAccept
     });
 
     m_airdropNative = new AirDropNativeService(m_selfAlias, m_downloadDir, m_autoAccept, 8770, this);
+    connect(m_airdropNative, &AirDropNativeService::incomingAsk, this, [this](const QString &sender, const QString &summary) {
+        m_transferState = QStringLiteral("incoming_pending");
+        m_transferDirection = QStringLiteral("in");
+        m_transferPeerName = sender;
+        m_transferPeerType = QStringLiteral("mobile");
+        m_transferTransport = QStringLiteral("AirDrop");
+        m_transferSummary = summary;
+        m_transferProgress = 0.0;
+        emit transferChanged();
+    });
     connect(m_airdropNative, &AirDropNativeService::fileReceived, this, [this](const QString &savedPath, const QString &sender) {
         m_transferState = QStringLiteral("completed");
         m_transferDirection = QStringLiteral("in");
@@ -771,6 +781,12 @@ void Backend::dispatchHttpRequest(HttpConn *conn) {
 }
 
 void Backend::acceptIncoming() {
+    if (m_airdropNative && m_airdropNative->hasPendingAsk()) {
+        m_airdropNative->respondToAsk(true);
+        m_transferState = QStringLiteral("transferring");
+        emit transferChanged();
+        return;
+    }
     if (!m_pendingPrepareSock)
         return;
     QJsonObject fileTokens;
@@ -785,6 +801,12 @@ void Backend::acceptIncoming() {
 }
 
 void Backend::declineIncoming() {
+    if (m_airdropNative && m_airdropNative->hasPendingAsk()) {
+        m_airdropNative->respondToAsk(false);
+        m_transferState.clear();
+        emit transferChanged();
+        return;
+    }
     if (m_pendingPrepareSock) {
         sendHttpResponse(m_pendingPrepareSock, 403, "Forbidden", "text/plain", "Declined");
         m_pendingPrepareSock = nullptr;

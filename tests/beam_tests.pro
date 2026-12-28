@@ -5,5 +5,5 @@ TEMPLATE = app
 
 INCLUDEPATH += ../src
 
-HEADERS += ../src/backend.h ../src/theme.h ../src/translator.h
-SOURCES += beam_tests.cpp ../src/backend.cpp ../src/theme.cpp ../src/translator.cpp
+HEADERS += ../src/airdrop_native.h ../src/backend.h ../src/theme.h ../src/translator.h
+SOURCES += beam_tests.cpp ../src/airdrop_native.cpp ../src/backend.cpp ../src/theme.cpp ../src/translator.cpp

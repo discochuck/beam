@@ -35,11 +35,17 @@ public slots:
 //  1. Apple Continuity BLE wake beacon (BlueZ LEAdvertisingManager1)
 //  2. _airdrop._tcp mDNS publisher (port 8770, TXT flags=0x3fb)
 //  3. Self-signed TLS HTTPS server on port 8770 (/Discover, /Ask, /Upload)
-//  4. On-demand awdl0 status helper
+//  4. Interactive /Ask Accept/Decline + on-demand awdl0 status helper
 class AirDropNativeService : public QObject {
     Q_OBJECT
 
 public:
+    struct AskInfo {
+        QString senderName;
+        QString fileSummary;
+        int fileCount = 0;
+    };
+
     explicit AirDropNativeService(const QString &deviceName,
                                   const QString &downloadDir,
                                   bool autoAccept = false,
@@ -52,15 +58,21 @@ public:
     bool hasAwdlInterface() const;
     QString awdlIpv6Address() const;
     bool tlsReady() const { return !m_cert.isNull() && !m_key.isNull(); }
+    bool bleRegistered() const { return m_bleRegistered; }
     quint16 listenPort() const { return m_server.serverPort(); }
+    bool hasPendingAsk() const { return m_pendingAskSock != nullptr; }
+
+    void respondToAsk(bool accept);
 
     static bool ensureSelfSignedCert(const QString &certPath,
                                      const QString &keyPath,
                                      QSslCertificate *outCert,
                                      QSslKey *outKey);
     static QByteArray buildDiscoverResponsePlist(const QString &deviceName);
+    static AskInfo parseAskBody(const QByteArray &body);
 
 signals:
+    void incomingAsk(const QString &senderName, const QString &fileSummary);
     void fileReceived(const QString &savedPath, const QString &senderName);
     void statusChanged(const QString &summary);
 
@@ -82,6 +94,8 @@ private:
     void stopHttpsServer();
     void handleTlsSocket(QSslSocket *sock);
     void handleHttpRequest(QSslSocket *sock, const QByteArray &raw);
+    static void sendReply(QSslSocket *sock, int code, const char *reason,
+                          const char *ctype, const QByteArray &payload);
 
     QString m_deviceName;
     QString m_downloadDir;
@@ -96,4 +110,7 @@ private:
     TlsServer m_server;
     QSslCertificate m_cert;
     QSslKey m_key;
+
+    QSslSocket *m_pendingAskSock = nullptr;
+    QString m_lastSenderName;
 };

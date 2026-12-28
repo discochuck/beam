@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QNetworkInterface>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSslConfiguration>
 #include <QStandardPaths>
 #include <QTemporaryFile>
@@ -34,7 +35,6 @@ QByteArray AirDropBleAdaptor::buildContinuityPayload() {
 
 QVariantMap AirDropBleAdaptor::manufacturerData() const {
     QVariantMap m;
-    // Key is uint16 Manufacturer ID 0x004C (Apple Inc.) in BlueZ dict a{qv}
     m.insert(QString::number(0x004C), QVariant::fromValue(buildContinuityPayload()));
     return m;
 }
@@ -141,6 +141,50 @@ QByteArray AirDropNativeService::buildDiscoverResponsePlist(const QString &devic
     return xml.toUtf8();
 }
 
+AirDropNativeService::AskInfo AirDropNativeService::parseAskBody(const QByteArray &body) {
+    AskInfo info;
+    info.senderName = QStringLiteral("Apple Device");
+
+    const QString text = QString::fromUtf8(body);
+    // XML plist parsing (standard AirDrop /Ask and Beam loopback)
+    static const QRegularExpression senderRe(
+        QStringLiteral("<key>SenderComputerName</key>\\s*<string>([^<]+)</string>"));
+    const auto sm = senderRe.match(text);
+    if (sm.hasMatch())
+        info.senderName = sm.captured(1).trimmed();
+
+    static const QRegularExpression fileRe(
+        QStringLiteral("<key>FileName</key>\\s*<string>([^<]+)</string>"));
+    QStringList files;
+    auto it = fileRe.globalMatch(text);
+    while (it.hasNext()) {
+        const QString fn = it.next().captured(1).trimmed();
+        if (!fn.isEmpty())
+            files.append(Backend::sanitizeFileName(fn));
+    }
+    info.fileCount = files.size();
+    if (files.size() == 1)
+        info.fileSummary = files.first();
+    else if (files.size() > 1)
+        info.fileSummary = QStringLiteral("%1 files").arg(files.size());
+    else
+        info.fileSummary = QStringLiteral("Incoming AirDrop");
+    return info;
+}
+
+void AirDropNativeService::respondToAsk(bool accept) {
+    if (!m_pendingAskSock)
+        return;
+    QSslSocket *sock = m_pendingAskSock;
+    m_pendingAskSock = nullptr;
+    if (accept) {
+        sendReply(sock, 200, "OK", "application/octet-stream",
+                  buildDiscoverResponsePlist(m_deviceName));
+    } else {
+        sendReply(sock, 403, "Forbidden", "text/plain", "Declined\n");
+    }
+}
+
 void AirDropNativeService::setEnabled(bool enabled) {
     if (m_enabled == enabled)
         return;
@@ -153,6 +197,8 @@ void AirDropNativeService::setEnabled(bool enabled) {
                                .arg(listenPort())
                                .arg(hasAwdlInterface() ? QStringLiteral("present") : QStringLiteral("absent")));
     } else {
+        if (m_pendingAskSock)
+            respondToAsk(false);
         stopBleBeacon();
         stopMdnsPublish();
         stopHttpsServer();
@@ -221,7 +267,7 @@ void AirDropNativeService::stopMdnsPublish() {
 void AirDropNativeService::startHttpsServer() {
     if (m_server.isListening() || !tlsReady())
         return;
-    m_server.listen(QHostAddress::AnyIPv6, m_httpsPort);
+    m_server.listen(QHostAddress::Any, m_httpsPort);
 }
 
 void AirDropNativeService::stopHttpsServer() {
@@ -241,7 +287,11 @@ void AirDropNativeService::TlsServer::incomingConnection(qintptr handle) {
     cfg.setPeerVerifyMode(QSslSocket::VerifyNone);
     sock->setSslConfiguration(cfg);
 
-    QObject::connect(sock, &QSslSocket::disconnected, sock, &QObject::deleteLater);
+    QObject::connect(sock, &QSslSocket::disconnected, m_owner, [this, sock]() {
+        if (m_owner->m_pendingAskSock == sock)
+            m_owner->m_pendingAskSock = nullptr;
+        sock->deleteLater();
+    });
     QObject::connect(sock, &QSslSocket::readyRead, m_owner, [this, sock]() {
         m_owner->handleTlsSocket(sock);
     });
@@ -270,6 +320,17 @@ void AirDropNativeService::handleTlsSocket(QSslSocket *sock) {
     handleHttpRequest(sock, buf);
 }
 
+void AirDropNativeService::sendReply(QSslSocket *sock, int code, const char *reason,
+                                     const char *ctype, const QByteArray &payload) {
+    QByteArray resp = "HTTP/1.1 " + QByteArray::number(code) + " " + reason + "\r\n"
+                      "Content-Type: " + ctype + "\r\n"
+                      "Content-Length: " + QByteArray::number(payload.size()) + "\r\n"
+                      "Connection: close\r\n\r\n" + payload;
+    sock->write(resp);
+    sock->flush();
+    sock->disconnectFromHost();
+}
+
 void AirDropNativeService::handleHttpRequest(QSslSocket *sock, const QByteArray &raw) {
     const int hdrEnd = raw.indexOf("\r\n\r\n");
     const QByteArray firstLine = raw.left(raw.indexOf("\r\n"));
@@ -277,25 +338,20 @@ void AirDropNativeService::handleHttpRequest(QSslSocket *sock, const QByteArray 
     const QByteArray path = (parts.size() >= 2) ? parts[1] : QByteArrayLiteral("/");
     const QByteArray body = raw.mid(hdrEnd + 4);
 
-    auto sendReply = [sock](int code, const char *reason, const char *ctype, const QByteArray &payload) {
-        QByteArray resp = "HTTP/1.1 " + QByteArray::number(code) + " " + reason + "\r\n"
-                          "Content-Type: " + ctype + "\r\n"
-                          "Content-Length: " + QByteArray::number(payload.size()) + "\r\n"
-                          "Connection: close\r\n\r\n" + payload;
-        sock->write(resp);
-        sock->flush();
-        sock->disconnectFromHost();
-    };
-
     if (path == "/Discover") {
-        sendReply(200, "OK", "application/octet-stream", buildDiscoverResponsePlist(m_deviceName));
+        sendReply(sock, 200, "OK", "application/octet-stream", buildDiscoverResponsePlist(m_deviceName));
         return;
     }
     if (path == "/Ask") {
+        const AskInfo ask = parseAskBody(body);
+        m_lastSenderName = ask.senderName;
         if (m_autoAccept) {
-            sendReply(200, "OK", "application/octet-stream", buildDiscoverResponsePlist(m_deviceName));
+            sendReply(sock, 200, "OK", "application/octet-stream", buildDiscoverResponsePlist(m_deviceName));
         } else {
-            sendReply(200, "OK", "application/octet-stream", buildDiscoverResponsePlist(m_deviceName));
+            if (m_pendingAskSock)
+                respondToAsk(false);
+            m_pendingAskSock = sock;
+            emit incomingAsk(ask.senderName, ask.fileSummary);
         }
         return;
     }
@@ -314,10 +370,11 @@ void AirDropNativeService::handleHttpRequest(QSslSocket *sock, const QByteArray 
                 tmp.fileName(),
             });
             extract.waitForFinished(15000);
-            emit fileReceived(m_downloadDir, QStringLiteral("Apple Device"));
+            emit fileReceived(m_downloadDir,
+                              m_lastSenderName.isEmpty() ? QStringLiteral("Apple Device") : m_lastSenderName);
         }
-        sendReply(200, "OK", "application/octet-stream", QByteArray{});
+        sendReply(sock, 200, "OK", "application/octet-stream", QByteArray{});
         return;
     }
-    sendReply(404, "Not Found", "text/plain", "Not Found\n");
+    sendReply(sock, 404, "Not Found", "text/plain", "Not Found\n");
 }
