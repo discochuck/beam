@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "airdrop_native.h"
 
 #include <QClipboard>
 #include <QCryptographicHash>
@@ -226,6 +227,18 @@ Backend::Backend(quint16 listenPort, const QString &downloadDir, bool autoAccept
         emit statusBannerChanged();
     });
 
+    m_airdropNative = new AirDropNativeService(m_selfAlias, m_downloadDir, m_autoAccept, 8770, this);
+    connect(m_airdropNative, &AirDropNativeService::fileReceived, this, [this](const QString &savedPath, const QString &sender) {
+        m_transferState = QStringLiteral("completed");
+        m_transferDirection = QStringLiteral("in");
+        m_transferPeerName = sender;
+        m_transferTransport = QStringLiteral("AirDrop");
+        m_savedPath = savedPath;
+        m_transferSummary = QStringLiteral("Received via AirDrop");
+        m_transferProgress = 1.0;
+        emit transferChanged();
+    });
+
     if (m_port > 0)
         startListening();
     m_announceTimer.start();
@@ -284,9 +297,13 @@ void Backend::startListening() {
         }
     }
     sendMulticastAnnounce();
+    if (m_airdropNative && m_port > 0)
+        m_airdropNative->setEnabled(true);
 }
 
 void Backend::stopListening() {
+    if (m_airdropNative)
+        m_airdropNative->setEnabled(false);
     if (m_server.isListening())
         m_server.close();
     if (m_udp.state() == QAbstractSocket::BoundState)
@@ -1248,5 +1265,8 @@ QJsonObject Backend::statusJson() const {
         {"receiving", m_receiving},
         {"peerCount", m_peers.rowCount()},
         {"downloadDir", m_downloadDir},
+        {"awdlPresent", m_airdropNative ? m_airdropNative->hasAwdlInterface() : false},
+        {"airdropTlsReady", m_airdropNative ? m_airdropNative->tlsReady() : false},
+        {"airdropPort", m_airdropNative ? static_cast<int>(m_airdropNative->listenPort()) : 0},
     };
 }

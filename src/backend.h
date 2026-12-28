@@ -14,6 +14,8 @@
 #include <QUdpSocket>
 #include <QVector>
 
+class AirDropNativeService;
+
 struct PeerInfo {
     QString id;            // fingerprint or tailscale DNS/IP
     QString alias;         // display name
@@ -216,6 +218,7 @@ private:
     QTimer m_announceTimer;
     QTimer m_tailscaleTimer;
     QTimer m_bannerTimer;
+    AirDropNativeService *m_airdropNative = nullptr;
 
     // Pending incoming LocalSend session
     QString m_pendingSessionId;

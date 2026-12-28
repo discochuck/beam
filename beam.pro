@@ -5,11 +5,13 @@ TARGET = beam
 TEMPLATE = app
 
 HEADERS += \
+    src/airdrop_native.h \
     src/backend.h \
     src/theme.h \
     src/translator.h
 
 SOURCES += \
+    src/airdrop_native.cpp \
     src/main.cpp \
     src/backend.cpp \
     src/theme.cpp \
